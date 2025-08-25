@@ -1,0 +1,512 @@
+﻿<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <title>Chat (JWT Login)</title>
+    <style>
+        * {
+            box-sizing: border-box
+        }
+
+        body {
+            margin: 0;
+            font-family: system-ui,Arial,sans-serif;
+            background: #f6f7fb
+        }
+
+        .app {
+            display: flex;
+            height: 100vh
+        }
+
+        .sidebar {
+            width: 300px;
+            background: #fff;
+            border-right: 1px solid #e5e7eb;
+            display: flex;
+            flex-direction: column
+        }
+
+            .sidebar header {
+                padding: 12px;
+                border-bottom: 1px solid #eee
+            }
+
+            .sidebar .auth {
+                display: flex;
+                flex-direction: column;
+                gap: 8px
+            }
+
+            .sidebar input, .sidebar button {
+                padding: 8px
+            }
+
+        .users {
+            overflow: auto
+        }
+
+        .uitem {
+            padding: 10px 12px;
+            cursor: pointer;
+            border-bottom: 1px solid #f0f0f0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center
+        }
+
+            .uitem:hover {
+                background: #f8fafc
+            }
+
+            .uitem.active {
+                background: #eef2ff
+            }
+
+        .badge {
+            font-size: 12px;
+            color: #64748b
+        }
+
+        .ucount {
+            display: inline-block;
+            min-width: 20px;
+            padding: 0 8px;
+            height: 20px;
+            line-height: 20px;
+            border-radius: 999px;
+            background: #10b981;
+            color: #fff;
+            font-size: 12px;
+            margin-left: 8px;
+            text-align: center
+        }
+
+        .main {
+            flex: 1;
+            display: flex;
+            flex-direction: column
+        }
+
+            .main header {
+                padding: 12px 16px;
+                background: #fff;
+                border-bottom: 1px solid #e5e7eb;
+                display: flex;
+                justify-content: space-between;
+                align-items: center
+            }
+
+        .status {
+            font-size: 12px;
+            color: #64748b
+        }
+
+        .messages {
+            flex: 1;
+            overflow: auto;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px
+        }
+
+        .msg {
+            max-width: 65%;
+            padding: 10px 12px;
+            border-radius: 12px;
+            line-height: 1.25;
+            white-space: pre-wrap;
+            word-break: break-word;
+            background: #fff;
+            border: 1px solid #eee
+        }
+
+            .msg.me {
+                align-self: flex-end;
+                background: #4f46e5;
+                color: #fff;
+                border-color: #4f46e5
+            }
+
+        .composer {
+            display: flex;
+            gap: 8px;
+            padding: 12px;
+            background: #fff;
+            border-top: 1px solid #e5e7eb
+        }
+
+            .composer input {
+                flex: 1;
+                padding: 10px;
+                border: 1px solid #e5e7eb;
+                border-radius: 8px
+            }
+
+            .composer button {
+                padding: 10px 14px;
+                border-radius: 8px;
+                border: 1px solid #4f46e5;
+                background: #4f46e5;
+                color: #fff;
+                cursor: pointer
+            }
+
+                .composer button:disabled {
+                    opacity: .5;
+                    cursor: not-allowed
+                }
+
+        .log {
+            font-size: 12px;
+            color: #64748b;
+            padding: 8px 12px
+        }
+        /* status meta */
+        .meta {
+            display: flex;
+            gap: 6px;
+            align-items: center;
+            margin-top: 6px;
+            font-size: 12px;
+            opacity: .85
+        }
+
+        .ticks {
+            font-weight: 600
+        }
+
+            .ticks.gray {
+                color: #94a3b8
+            }
+            /* boz */
+            .ticks.blue {
+                color: #2563eb
+            }
+        /* mavi */
+    </style>
+</head>
+<body>
+    <div class="app">
+        <aside class="sidebar">
+            <header>
+                <div class="auth">
+                    <input id="u" placeholder="username" />
+                    <input id="p" placeholder="password" type="password" />
+                    <div style="display:flex;gap:8px">
+                        <button id="btnRegister">Register</button>
+                        <button id="btnLogin">Login</button>
+                    </div>
+                    <div class="log" id="connLog">Not authenticated</div>
+                </div>
+            </header>
+            <div class="users" id="userList"></div>
+        </aside>
+
+        <section class="main">
+            <header>
+                <div>
+                    <strong id="chatWith">Select a user</strong>
+                    <div class="status" id="presence">—</div>
+                </div>
+                <div class="status" id="typing"></div>
+            </header>
+
+            <div class="messages" id="messages"></div>
+
+            <div class="composer">
+                <input id="msgInput" placeholder="Type a message..." disabled />
+                <button id="sendBtn" disabled>Send</button>
+            </div>
+        </section>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
+    <script>
+        const API = "";
+        let token = null;
+        let me = null;       // { id, displayName }
+        let target = null;
+        let connection = null;
+
+        const $ = s => document.querySelector(s);
+        const logEl = $("#connLog"), userList = $("#userList");
+        const chatWith = $("#chatWith"), presence = $("#presence"), typingEl = $("#typing");
+        const messagesEl = $("#messages"), msgInput = $("#msgInput"), sendBtn = $("#sendBtn");
+
+        function log(x) { logEl.textContent = x; }
+        function authHeaders() { return token ? { "Authorization": "Bearer " + token, "Content-Type": "application/json" } : { "Content-Type": "application/json" }; }
+        function setComposer(on) { msgInput.disabled = !on; sendBtn.disabled = !on; }
+
+        /* ---- helper: tab & scroll görünürlüğü ---- */
+        function isTabActive() { return document.visibilityState === 'visible'; }
+        function isAtBottom() {
+            const threshold = 30; // px
+            return messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight <= threshold;
+        }
+
+        /* ====== STATUS KÖMƏKÇİLƏRİ ====== */
+        function msgStateFromFlags(m) {
+            if (m.seen) return 'seen';
+            if (m.delivered) return 'delivered';
+            return 'sent';
+        }
+        function addMsg(m) {
+            const mine = me && m.fromUserId === me.id;
+            const wrap = document.createElement("div");
+            wrap.className = "msg" + (mine ? " me" : "");
+            if (m.id != null) wrap.dataset.mid = m.id;
+
+            const textDiv = document.createElement("div");
+            textDiv.textContent = m.text;
+
+            const meta = document.createElement("div");
+            meta.className = "meta";
+            const timeSpan = document.createElement("span");
+            timeSpan.textContent = new Date(m.sentAt || Date.now()).toLocaleTimeString();
+            meta.appendChild(timeSpan);
+
+            if (mine) {
+                const state = msgStateFromFlags(m);
+                const ticks = document.createElement("span");
+                ticks.className = "ticks " + (state === 'seen' ? 'blue' : 'gray');
+                ticks.textContent = (state === 'sent' ? '✓' : '✓✓');
+                if (m.id != null) ticks.dataset.mid = m.id;
+                meta.appendChild(ticks);
+            }
+
+            wrap.appendChild(textDiv);
+            wrap.appendChild(meta);
+            messagesEl.appendChild(wrap);
+            messagesEl.scrollTop = messagesEl.scrollHeight;
+        }
+        function updateTicks(messageId, state) {
+            const el = messagesEl.querySelector(`.ticks[data-mid="${messageId}"]`);
+            if (!el) return;
+            if (state === 'delivered') { el.classList.remove('blue'); el.classList.add('gray'); el.textContent = '✓✓'; }
+            else if (state === 'seen') { el.classList.remove('gray'); el.classList.add('blue'); el.textContent = '✓✓'; }
+        }
+
+        /* ====== UNREAD STATE (client) ====== */
+        const unread = new Map(); // userId -> count
+
+        function setUnread(userId, count) {
+            unread.set(userId, Math.max(0, count | 0));
+            const row = [...document.querySelectorAll(".uitem")].find(x => x.dataset.uid === userId);
+            if (!row) return;
+            const nameDiv = row.querySelector("div"); // left block
+            let chip = nameDiv.querySelector(".ucount");
+            if (!chip) {
+                chip = document.createElement("span");
+                chip.className = "ucount";
+                nameDiv.insertBefore(chip, nameDiv.querySelector(".badge")); // adı ilə status arasında
+            }
+            const val = unread.get(userId) || 0;
+            chip.textContent = val;
+            chip.style.display = val > 0 ? "inline-block" : "none";
+        }
+
+        function incUnread(userId, delta = 1) {
+            const cur = unread.get(userId) || 0;
+            setUnread(userId, cur + delta);
+        }
+        function clearUnread(userId) {
+            setUnread(userId, 0);
+        }
+
+        /* ====== AUTH ====== */
+        async function register() {
+            const username = $("#u").value.trim(), password = $("#p").value.trim();
+            if (!username || !password) return log("username/password ver");
+            const displayName = username;
+            const res = await fetch(`${API}/api/auth/register`, {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ username, displayName, password })
+            });
+            if (!res.ok) { return log("register failed"); }
+            log("registered, now login");
+        }
+        async function login() {
+            const username = $("#u").value.trim(), password = $("#p").value.trim();
+            const res = await fetch(`${API}/api/auth/login`, {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ username, password })
+            });
+            if (!res.ok) { log("login failed"); return; }
+            const data = await res.json();
+            token = data.token; me = { id: data.userId, displayName: data.displayName };
+            log(`Authenticated as ${me.displayName}`);
+            await connectSignalR();
+            await loadUsers();
+            await loadUnreadSummary(); // <- unread-ları çək
+        }
+
+        async function loadUnreadSummary() {
+            const res = await fetch(`${API}/api/chat/unread-summary`, { headers: authHeaders() });
+            if (!res.ok) return;
+            const items = await res.json(); // [{userId, count, lastAt, lastText}]
+            items.forEach(it => setUnread(it.userId, it.count));
+        }
+
+        /* ====== USERS ====== */
+        async function loadUsers() {
+            const res = await fetch(`${API}/api/users`, { headers: authHeaders() });
+            const users = await res.json();
+            const list = users.filter(u => u.id !== me.id);
+            userList.innerHTML = "";
+            for (const u of list) {
+                const dot = `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:${u.isOnline ? '#22c55e' : '#94a3b8'}"></span>`;
+                const last = u.isOnline ? 'online' : (u.lastSeenAt ? ('last seen ' + new Date(u.lastSeenAt).toLocaleString()) : 'offline');
+                const row = document.createElement("div");
+                row.className = "uitem"; row.dataset.uid = u.id;
+                row.innerHTML = `<div>${dot}<strong>${u.displayName}</strong><div class="badge">${last}</div></div><div>›</div>`;
+                row.onclick = () => selectTarget(u);
+                userList.appendChild(row);
+                // var olan unread varsa badge-ə qoy
+                const count = unread.get(u.id) || 0;
+                if (count > 0) setUnread(u.id, count);
+            }
+        }
+
+        function updatePresenceInList(userId, state, lastSeenAt) {
+            const row = [...document.querySelectorAll(".uitem")].find(x => x.dataset.uid === userId);
+            if (!row) return;
+            const nameDiv = row.querySelector("div");
+            const dotEl = nameDiv.querySelector("span");
+            const badge = nameDiv.querySelector(".badge");
+            if (state === "online") { dotEl.style.background = "#22c55e"; badge.textContent = "online"; }
+            else { dotEl.style.background = "#94a3b8"; badge.textContent = lastSeenAt ? ("last seen " + new Date(lastSeenAt).toLocaleString()) : "offline"; }
+        }
+
+        /* ====== CHAT SEÇİMİ & TARİXÇƏ ====== */
+        async function selectTarget(u) {
+            target = u;
+            chatWith.textContent = "Chat with: " + u.displayName;
+            presence.textContent = u.isOnline ? "Presence: online" :
+                ("Presence: offline" + (u.lastSeenAt ? " (last seen " + new Date(u.lastSeenAt).toLocaleString() + ")" : ""));
+            typingEl.textContent = "";
+            messagesEl.innerHTML = "";
+            await loadHistory(me.id, u.id);
+            setComposer(true);
+            msgInput.focus();
+            // görünənlər 'seen' + unread reset
+            setTimeout(() => { markVisibleAsSeen(); clearUnread(u.id); }, 0);
+        }
+
+        async function loadHistory(a, b) {
+            const res = await fetch(`${API}/api/chat/history?userA=${encodeURIComponent(a)}&userB=${encodeURIComponent(b)}&page=1&pageSize=50`, { headers: authHeaders() });
+            if (!res.ok) { addMsg({ text: "(history failed)", fromUserId: "" }); return; }
+            const data = await res.json();
+            (data.items || []).forEach(addMsg);
+        }
+
+        /* ====== SIGNALR ====== */
+        async function connectSignalR() {
+            if (connection) { try { await connection.stop(); } catch { } }
+            connection = new signalR.HubConnectionBuilder()
+                .withUrl(`${API}/hubs/chat`, { accessTokenFactory: () => token })
+                .withAutomaticReconnect()
+                .build();
+
+            connection.on("DirectMessage", async p => {
+                // mənə gəlibsə -> 'delivered'
+                if (p.toUserId === me.id) {
+                    try { await connection.invoke("MarkDelivered", p.id); } catch { }
+                }
+                const isCurrentDialog = target && (p.fromUserId === target.id || p.toUserId === me.id);
+
+                if (isCurrentDialog) {
+                    addMsg(p);
+                    // DOM-a düşəndən sonra 'seen' şərti
+                    setTimeout(async () => {
+                        const shouldSeen =
+                            p.toUserId === me.id &&
+                            target && p.fromUserId === target.id &&
+                            document.visibilityState === 'visible' && isAtBottom();
+                        if (shouldSeen) {
+                            try { await connection.invoke("MarkSeen", p.id); } catch { }
+                        } else {
+                            // aktiv dialoq deyil və ya görünmürsə → unread artır
+                            if (p.toUserId === me.id && p.fromUserId !== me.id) {
+                                incUnread(p.fromUserId, 1);
+                            }
+                        }
+                    }, 0);
+                } else {
+                    // başqa dialoqda/başqa tabda ikən → unread artır
+                    if (p.toUserId === me.id && p.fromUserId !== me.id) {
+                        incUnread(p.fromUserId, 1);
+                    }
+                }
+            });
+
+            connection.on("Echo", p => addMsg(p)); // öz göndərdiyim (sent ✓)
+
+            // göndərən tərəfə status bildirişləri
+            connection.on("Delivered", (messageId) => updateTicks(messageId, 'delivered'));
+            connection.on("Seen", (messageId) => updateTicks(messageId, 'seen'));
+
+            connection.on("Typing", d => {
+                if (target && d.fromUserId === target.id) {
+                    typingEl.textContent = "typing...";
+                    clearTimeout(typingEl._t);
+                    typingEl._t = setTimeout(() => typingEl.textContent = "", 900);
+                }
+            });
+
+            connection.on("Presence", (uid, state, lastSeenAt) => {
+                updatePresenceInList(uid, state, lastSeenAt);
+            });
+
+            connection.onreconnecting(() => log("Reconnecting..."));
+            connection.onreconnected(() => log("Reconnected"));
+            connection.onclose(() => log("Disconnected"));
+
+            await connection.start();
+            log(`Connected as ${me.displayName}`);
+        }
+
+        /* Aktiv pəncərədə görünən incoming mesajları 'seen' et (sadə batch-siz) */
+        function markVisibleAsSeen() {
+            if (!connection || !target) return;
+            const mids = [...messagesEl.querySelectorAll(".msg:not(.me)")]
+                .map(div => div.dataset.mid)
+                .filter(Boolean);
+            mids.forEach(async mid => { try { await connection.invoke("MarkSeen", Number(mid)); } catch { } });
+            // həmin dialoqun unread-ı sıfırla
+            clearUnread(target.id);
+        }
+
+        // Tab görünəndə və scroll altda olanda klik olmadan 'seen'
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') markVisibleAsSeen();
+        });
+        messagesEl.addEventListener('scroll', () => {
+            if (isAtBottom()) markVisibleAsSeen();
+        });
+        window.addEventListener("focus", markVisibleAsSeen);
+
+        /* ====== GÖNDƏRMƏ & TYPING ====== */
+        async function send() {
+            if (!connection || !me || !target) return;
+            const text = msgInput.value.trim(); if (!text) return;
+            try { await connection.invoke("SendDirect", target.id, text); } catch (e) { console.error(e); }
+            msgInput.value = "";
+        }
+        let typingTimer = null;
+        msgInput.addEventListener("input", async () => {
+            if (!connection || !target) return;
+            try { await connection.invoke("Typing", target.id, true); } catch { }
+            clearTimeout(typingTimer);
+            typingTimer = setTimeout(async () => { try { await connection.invoke("Typing", target.id, false); } catch { } }, 800);
+        });
+
+        // UI
+        $("#btnRegister").onclick = register;
+        $("#btnLogin").onclick = login;
+        $("#sendBtn").onclick = send;
+        $("#msgInput").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+    </script>
+</body>
+</html>
